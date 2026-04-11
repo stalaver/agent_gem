@@ -205,3 +205,13 @@ cython_debug/
 marimo/_static/
 marimo/_lsp/
 __marimo__/
+
+# Agent Gem
+.env
+chroma_db/*
+!chroma_db/.gitkeep
+data/cache/*
+!data/cache/.gitkeep
+data/documents/*
+!data/documents/.gitkeep
+.agent_gem_history
