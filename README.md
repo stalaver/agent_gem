@@ -1,6 +1,6 @@
 # Agent Gem
 
-Gemma 4 e4b powered stock analyst assistant — runs fully locally on Apple Silicon.
+Gemma 4 e4b powered stock analyst assistant — runs fully locally via Ollama.
 
 Analyzes companies through a value-investing lens: business model, economic moat, competitive landscape, future risks, and margin of safety. Feed it earnings calls, annual reports, and analyst PDFs. Ask it anything about stocks.
 
@@ -19,15 +19,18 @@ Analyzes companies through a value-investing lens: business model, economic moat
 
 ## Requirements
 
-- macOS with Apple Silicon (M1/M2/M3/M4)
+- **OS:** Python and Ollama are cross-platform. macOS on Apple Silicon is the environment this repo is most often tested on; Windows and Linux work with the same steps (see [Setup (Windows and Linux)](#setup-windows-and-linux)).
 - [Ollama](https://ollama.com) installed
 - Python 3.11+
 - [uv](https://docs.astral.sh/uv/) (recommended) or pip
+- Enough RAM for the chosen models (Gemma 4 e4b is large — roughly **~16 GB system RAM** is a comfortable target; use a smaller `OLLAMA_MODEL` in `.env` if your machine is constrained)
 - Alpha Vantage API key (free, 25 calls/day) — [get one here](https://www.alphavantage.co/support/#api-key)
 
 ---
 
-## Setup
+## Setup (macOS)
+
+These steps use Homebrew. For Windows and Linux, see [Setup (Windows and Linux)](#setup-windows-and-linux).
 
 ### 1. Install Ollama and pull the models
 
@@ -75,6 +78,91 @@ agent-gem
 # Option C: directly
 python -m agent_gem.cli
 ```
+
+---
+
+## Setup (Windows and Linux)
+
+The application code is not macOS-specific; you need the same pieces: Ollama (with the two models), Python 3.11+, this project installed in a virtual environment, and an Alpha Vantage key in `.env`.
+
+### 1. Install Ollama and pull the models
+
+Install Ollama from [ollama.com/download](https://ollama.com/download) (Windows installer, or Linux instructions for your distro). When Ollama is running, the API defaults to `http://localhost:11434` — same as on macOS.
+
+In a terminal:
+
+```bash
+ollama pull gemma4:e4b
+ollama pull nomic-embed-text
+```
+
+On **Windows**, Ollama usually runs in the background after you start it from the Start menu; you may not need a separate `ollama serve` window. On **Linux**, you might run `ollama serve` in a terminal or use your distro’s service instructions if Ollama is packaged that way.
+
+### 2. Install the project
+
+From the repository root:
+
+**Option A — uv (recommended)**  
+Install `uv` using the [official install instructions](https://docs.astral.sh/uv/getting-started/installation/) for Windows or Linux, then:
+
+```bash
+uv sync
+uv run agent-gem
+```
+
+**Option B — pip + virtualenv**
+
+Create and activate a virtual environment, then install in editable mode.
+
+- **Linux (bash/zsh):**
+
+  ```bash
+  python3 -m venv .venv
+  source .venv/bin/activate
+  pip install -e .
+  ```
+
+- **Windows (Command Prompt):**
+
+  ```bat
+  python -m venv .venv
+  .venv\Scripts\activate.bat
+  pip install -e .
+  ```
+
+- **Windows (PowerShell):**
+
+  ```powershell
+  python -m venv .venv
+  .venv\Scripts\Activate.ps1
+  pip install -e .
+  ```
+
+### 3. Configure your API key
+
+Copy `.env.example` to `.env` and set `ALPHA_VANTAGE_API_KEY`.
+
+- **Linux:** `cp .env.example .env`
+- **Windows (cmd):** `copy .env.example .env`
+- **Windows (PowerShell):** `Copy-Item .env.example .env`
+
+Edit `.env` with any text editor and paste your key from [Alpha Vantage](https://www.alphavantage.co/support/#api-key).
+
+### 4. Run the agent
+
+With the virtualenv activated (if you used pip):
+
+```bash
+agent-gem
+```
+
+Or:
+
+```bash
+python -m agent_gem.cli
+```
+
+If you use `uv`, prefer `uv run agent-gem` from the project root without activating a venv manually.
 
 ---
 
