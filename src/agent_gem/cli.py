@@ -28,6 +28,9 @@ from rich import box
 
 console = Console()
 
+# Tool results shorter than this are likely errors — show a preview
+_TOOL_RESULT_SHORT_THRESHOLD = 300
+
 
 HELP_TEXT = """
 ## Agent Gem — Stock Analyst
@@ -70,10 +73,34 @@ def print_welcome() -> None:
 def print_tool_call(tool_name: str, tool_input: dict) -> None:
     label = Text()
     label.append("  ⚙ ", style="dim yellow")
-    label.append(f"{tool_name}", style="yellow")
+    label.append(f"{tool_name}", style="bold yellow")
     args_preview = ", ".join(f"{k}={repr(v)}" for k, v in tool_input.items())
     label.append(f"({args_preview})", style="dim")
     console.print(label)
+
+
+def print_tool_result(tool_name: str, content: str) -> None:
+    """
+    Display a tool result status line.
+    - Shows char count for healthy results.
+    - Shows a preview of the content when it's suspiciously short (likely an error).
+    """
+    n = len(content)
+    is_short = n < _TOOL_RESULT_SHORT_THRESHOLD
+
+    if is_short:
+        # Show the actual content so errors are visible at a glance
+        preview = content.strip().replace("\n", " ")
+        if len(preview) > 120:
+            preview = preview[:117] + "..."
+        console.print(
+            f"  [yellow]⚠[/yellow] [dim]{tool_name}[/dim] "
+            f"[yellow]({n} chars)[/yellow][dim]: {preview}[/dim]"
+        )
+    else:
+        console.print(
+            f"  [green]✓[/green] [dim]{tool_name} returned {n:,} chars[/dim]"
+        )
 
 
 def print_agent_response(content: str) -> None:
@@ -100,15 +127,20 @@ def handle_docs_command() -> str:
     return list_documents.invoke({})
 
 
-def stream_graph_response(user_input: str, messages: list) -> tuple[str, list]:
+def run_graph_streaming(user_input: str, messages: list) -> tuple[str, list]:
     """
-    Send a message to the agent graph and stream back the response.
-    Returns (final_text, updated_messages).
+    Send a message to the agent graph and stream updates in real-time.
+
+    Uses graph.stream(stream_mode="updates") so each node's output arrives
+    as it completes — tool calls and their results are printed immediately
+    rather than after the full graph run finishes.
+
+    Returns (final_response_text, updated_full_message_list).
     """
     from agent_gem.agent.graph import get_graph
 
     graph = get_graph()
-    new_messages = messages + [HumanMessage(content=user_input)]
+    new_messages = list(messages) + [HumanMessage(content=user_input)]
     state = {
         "messages": new_messages,
         "tickers": [],
@@ -116,43 +148,41 @@ def stream_graph_response(user_input: str, messages: list) -> tuple[str, list]:
         "wants_report": False,
     }
 
-    final_text = ""
-    updated_messages = new_messages[:]
-
     console.print(Rule(style="dim"))
-    with console.status("[dim]Thinking...[/dim]", spinner="dots"):
-        result = graph.invoke(state)
 
-    # Extract new messages since the human message
-    result_messages = result.get("messages", [])
-    human_count = sum(1 for m in new_messages if isinstance(m, HumanMessage))
-    start_idx = 0
-    seen_human = 0
-    for i, m in enumerate(result_messages):
-        if isinstance(m, HumanMessage):
-            seen_human += 1
-            if seen_human >= human_count:
-                start_idx = i + 1
-                break
+    final_text = ""
+    final_messages: list = []
 
-    new_result_messages = result_messages[start_idx:]
+    # stream_mode="updates" delivers one chunk per node as it completes,
+    # letting us display tool calls and results as they happen.
+    for chunk in graph.stream(state, stream_mode="updates"):
+        for node_name, node_data in chunk.items():
+            msgs = node_data.get("messages", [])
+            for msg in msgs:
+                if isinstance(msg, AIMessage):
+                    # Tool calls — print each one as it's requested
+                    if hasattr(msg, "tool_calls") and msg.tool_calls:
+                        for tc in msg.tool_calls:
+                            print_tool_call(tc["name"], tc.get("args", {}))
+                    # Final text content (no tool calls = terminal response)
+                    if msg.content and not (hasattr(msg, "tool_calls") and msg.tool_calls):
+                        final_text = msg.content
 
-    for msg in new_result_messages:
-        if isinstance(msg, AIMessage):
-            # Show tool calls if any
-            if hasattr(msg, "tool_calls") and msg.tool_calls:
-                for tc in msg.tool_calls:
-                    print_tool_call(tc["name"], tc.get("args", {}))
-            # Capture final text content
-            if msg.content:
-                final_text = msg.content
-        elif isinstance(msg, ToolMessage):
-            # Tool results are shown as subtle status, not full output
-            tool_name = msg.name if hasattr(msg, "name") else "tool"
-            console.print(f"  [dim]↳ {tool_name} returned {len(msg.content)} chars[/dim]")
+                elif isinstance(msg, ToolMessage):
+                    tool_name = msg.name if hasattr(msg, "name") else "tool"
+                    print_tool_result(tool_name, msg.content or "")
 
-    updated_messages = result_messages
-    return final_text, updated_messages
+        # Keep track of the last full message list from any node update
+        for node_data in chunk.values():
+            if "messages" in node_data:
+                final_messages = node_data["messages"]
+
+    # The graph merges all messages via add_messages; the final state has them all.
+    # If streaming didn't give us the full list, fall back to a regular invoke result.
+    if not final_messages:
+        final_messages = new_messages
+
+    return final_text, final_messages
 
 
 def run_repl() -> None:
@@ -255,7 +285,7 @@ def run_repl() -> None:
 
         # --- Agent query ---
         try:
-            final_text, messages = stream_graph_response(user_input, messages)
+            final_text, messages = run_graph_streaming(user_input, messages)
             if final_text:
                 print_agent_response(final_text)
             else:
