@@ -11,25 +11,38 @@ limits are hit rather than silently returning empty results.
 """
 
 import time
-from typing import Optional
 
 from langchain_core.tools import tool
 
 from agent_gem.config import settings
 
+try:
+    from ddgs import DDGS
+    _DDGS_AVAILABLE = True
+except ImportError:
+    _DDGS_AVAILABLE = False
+
 # Minimum seconds to wait between DuckDuckGo requests within a single session.
 # DuckDuckGo rate-limits burst traffic; 1 second is enough for sequential calls.
 _DDG_REQUEST_DELAY = 1.0
-_last_request_time: float = 0.0
 
 
-def _throttle() -> None:
-    """Enforce a minimum gap between DuckDuckGo requests."""
-    global _last_request_time
-    elapsed = time.time() - _last_request_time
-    if elapsed < _DDG_REQUEST_DELAY:
-        time.sleep(_DDG_REQUEST_DELAY - elapsed)
-    _last_request_time = time.time()
+class _DdgThrottle:
+    """Tracks last request time to enforce a minimum gap between DDG requests."""
+
+    def __init__(self, delay: float) -> None:
+        self._delay = delay
+        self._last_request_time: float = 0.0
+
+    def wait(self) -> None:
+        """Sleep until the minimum inter-request gap has elapsed."""
+        elapsed = time.time() - self._last_request_time
+        if elapsed < self._delay:
+            time.sleep(self._delay - elapsed)
+        self._last_request_time = time.time()
+
+
+_throttle = _DdgThrottle(_DDG_REQUEST_DELAY)
 
 
 def _ddg_search(
@@ -43,18 +56,16 @@ def _ddg_search(
 
     Returns a list of result dicts. Raises RuntimeError on unrecoverable failure.
     """
-    try:
-        from ddgs import DDGS
-    except ImportError:
+    if not _DDGS_AVAILABLE:
         raise RuntimeError(
             "The `ddgs` package is not installed. Run: uv add ddgs  "
             "(or: pip install ddgs)"
         )
 
-    last_exc: Optional[Exception] = None
+    last_exc: Exception | None = None
     for attempt in range(max_retries):
         try:
-            _throttle()
+            _throttle.wait()
             with DDGS() as ddgs:
                 if source == "news":
                     raw = ddgs.news(query, max_results=max_results)

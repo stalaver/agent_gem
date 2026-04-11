@@ -10,9 +10,16 @@ import time
 from pathlib import Path
 from typing import Any
 
+import requests
 from langchain_core.tools import tool
 
 from agent_gem.config import settings
+
+try:
+    import yfinance as yf
+    _YFINANCE_AVAILABLE = True
+except ImportError:
+    _YFINANCE_AVAILABLE = False
 
 
 # ---------------------------------------------------------------------------
@@ -38,6 +45,7 @@ def _read_cache(key: str) -> dict | None:
 
 def _write_cache(key: str, payload: Any) -> None:
     p = _cache_path(key)
+    p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps({"_cached_at": time.time(), "payload": payload}))
 
 
@@ -50,8 +58,6 @@ def _av_request(function: str, params: dict) -> dict:
     cached = _read_cache(cache_key)
     if cached is not None:
         return cached
-
-    import requests
 
     base_params = {
         "function": function,
@@ -118,6 +124,15 @@ def _format_overview(raw: dict) -> str:
     return "\n".join(lines)
 
 
+def _fmt_financial_value(val: str | None) -> str:
+    """Format a raw numeric string (from Alpha Vantage) as $B or $M."""
+    try:
+        n = int(val)  # type: ignore[arg-type]
+        return f"${n/1e9:.2f}B" if abs(n) >= 1e9 else f"${n/1e6:.1f}M"
+    except (ValueError, TypeError):
+        return val or "N/A"
+
+
 def _format_income_statement(raw: dict) -> str:
     if "error" in raw:
         return f"Error: {raw['error']}"
@@ -131,19 +146,12 @@ def _format_income_statement(raw: dict) -> str:
     lines.append("| " + " | ".join(["---"] * len(headers)) + " |")
 
     for r in reports:
-        def fmt(val: str) -> str:
-            try:
-                n = int(val)
-                return f"${n/1e9:.2f}B" if abs(n) >= 1e9 else f"${n/1e6:.1f}M"
-            except (ValueError, TypeError):
-                return val or "N/A"
-
         row = [
             r.get("fiscalDateEnding", "N/A")[:4],
-            fmt(r.get("totalRevenue")),
-            fmt(r.get("grossProfit")),
-            fmt(r.get("operatingIncome")),
-            fmt(r.get("netIncome")),
+            _fmt_financial_value(r.get("totalRevenue")),
+            _fmt_financial_value(r.get("grossProfit")),
+            _fmt_financial_value(r.get("operatingIncome")),
+            _fmt_financial_value(r.get("netIncome")),
             r.get("reportedEPS") or "N/A",
         ]
         lines.append("| " + " | ".join(row) + " |")
@@ -163,20 +171,13 @@ def _format_balance_sheet(raw: dict) -> str:
     lines.append("| " + " | ".join(["---"] * len(headers)) + " |")
 
     for r in reports:
-        def fmt(val: str) -> str:
-            try:
-                n = int(val)
-                return f"${n/1e9:.2f}B" if abs(n) >= 1e9 else f"${n/1e6:.1f}M"
-            except (ValueError, TypeError):
-                return val or "N/A"
-
         row = [
             r.get("fiscalDateEnding", "N/A")[:4],
-            fmt(r.get("totalAssets")),
-            fmt(r.get("totalLiabilities")),
-            fmt(r.get("totalShareholderEquity")),
-            fmt(r.get("cashAndCashEquivalentsAtCarryingValue")),
-            fmt(r.get("longTermDebt")),
+            _fmt_financial_value(r.get("totalAssets")),
+            _fmt_financial_value(r.get("totalLiabilities")),
+            _fmt_financial_value(r.get("totalShareholderEquity")),
+            _fmt_financial_value(r.get("cashAndCashEquivalentsAtCarryingValue")),
+            _fmt_financial_value(r.get("longTermDebt")),
         ]
         lines.append("| " + " | ".join(row) + " |")
     return "\n".join(lines)
@@ -195,13 +196,6 @@ def _format_cash_flow(raw: dict) -> str:
     lines.append("| " + " | ".join(["---"] * len(headers)) + " |")
 
     for r in reports:
-        def fmt(val: str) -> str:
-            try:
-                n = int(val)
-                return f"${n/1e9:.2f}B" if abs(n) >= 1e9 else f"${n/1e6:.1f}M"
-            except (ValueError, TypeError):
-                return val or "N/A"
-
         ocf = r.get("operatingCashflow", "0") or "0"
         capex = r.get("capitalExpenditures", "0") or "0"
         try:
@@ -212,10 +206,10 @@ def _format_cash_flow(raw: dict) -> str:
 
         row = [
             r.get("fiscalDateEnding", "N/A")[:4],
-            fmt(ocf),
-            fmt(capex),
+            _fmt_financial_value(ocf),
+            _fmt_financial_value(capex),
             fcf_str,
-            fmt(r.get("dividendPayout")),
+            _fmt_financial_value(r.get("dividendPayout")),
         ]
         lines.append("| " + " | ".join(row) + " |")
     return "\n".join(lines)
@@ -278,8 +272,9 @@ def get_price_history(ticker: str, period: str = "1y") -> str:
         period: Time period to fetch. Options: '1mo', '3mo', '6mo', '1y', '2y', '5y'.
                 Defaults to '1y'.
     """
+    if not _YFINANCE_AVAILABLE:
+        return "yfinance is not installed. Run: pip install yfinance"
     try:
-        import yfinance as yf
         hist = yf.Ticker(ticker.upper()).history(period=period)
         if hist.empty:
             return f"No price history found for {ticker}."
@@ -309,8 +304,6 @@ def get_price_history(ticker: str, period: str = "1y") -> str:
                 f"| {change:+.1f}% |"
             )
         return "\n".join(lines)
-    except ImportError:
-        return "yfinance is not installed. Run: pip install yfinance"
     except Exception as exc:
         return f"Error fetching price history for {ticker}: {exc}"
 

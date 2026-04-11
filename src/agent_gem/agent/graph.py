@@ -12,11 +12,16 @@ results to the agent node for another reasoning step. This repeats until the
 model produces a final answer (no more tool calls).
 """
 
+from functools import lru_cache
+
+from langchain_core.messages import SystemMessage
+from langchain_ollama import ChatOllama
 from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
 
 from agent_gem.agent.prompts import SYSTEM_PROMPT
 from agent_gem.agent.state import AgentState
+from agent_gem.config import settings
 from agent_gem.tools.documents import DOCUMENT_TOOLS
 from agent_gem.tools.financial import FINANCIAL_TOOLS
 from agent_gem.tools.news import NEWS_TOOLS
@@ -24,11 +29,13 @@ from agent_gem.tools.news import NEWS_TOOLS
 ALL_TOOLS = FINANCIAL_TOOLS + NEWS_TOOLS + DOCUMENT_TOOLS
 
 
-def _build_llm():
-    """Build the Ollama LLM with all tools bound."""
-    from langchain_ollama import ChatOllama
-    from agent_gem.config import settings
+@lru_cache(maxsize=1)
+def _get_llm():
+    """Build and cache the Ollama LLM with all tools bound.
 
+    Construction is deferred until first call so that importing this module
+    does not attempt a connection to Ollama.
+    """
     llm = ChatOllama(
         model=settings.ollama_model,
         base_url=settings.ollama_base_url,
@@ -38,21 +45,8 @@ def _build_llm():
     return llm.bind_tools(ALL_TOOLS)
 
 
-# Lazy-load the LLM to avoid connecting to Ollama at import time
-_llm = None
-
-
-def _get_llm():
-    global _llm
-    if _llm is None:
-        _llm = _build_llm()
-    return _llm
-
-
 def agent_node(state: AgentState) -> dict:
     """Core reasoning node: sends messages to the LLM and returns its response."""
-    from langchain_core.messages import SystemMessage
-
     llm = _get_llm()
     messages = state["messages"]
 
@@ -83,13 +77,11 @@ def build_graph() -> StateGraph:
     return graph.compile()
 
 
-# Module-level compiled graph (lazy)
-_graph = None
-
-
+@lru_cache(maxsize=1)
 def get_graph():
-    """Return the compiled agent graph (singleton)."""
-    global _graph
-    if _graph is None:
-        _graph = build_graph()
-    return _graph
+    """Build and cache the compiled agent graph.
+
+    Construction is deferred until first call so that importing this module
+    does not attempt a connection to Ollama.
+    """
+    return build_graph()

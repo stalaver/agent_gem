@@ -6,44 +6,40 @@ into a local ChromaDB vector store using nomic-embed-text embeddings via Ollama.
 Persists across sessions — ingest once, query many times.
 """
 
+from collections import Counter
+from functools import lru_cache
 from pathlib import Path
 
+from langchain_chroma import Chroma
 from langchain_core.tools import tool
+from langchain_ollama import OllamaEmbeddings
 
 from agent_gem.config import settings
 
-# Module-level lazy singleton for the vector store
-_vectorstore = None
+try:
+    from langchain_community.document_loaders import PyPDFLoader
+    from langchain.text_splitter import RecursiveCharacterTextSplitter
+    _PDF_DEPS_AVAILABLE = True
+except ImportError:
+    _PDF_DEPS_AVAILABLE = False
 
 
-def _get_vectorstore():
-    """Return the ChromaDB vector store, initializing it on first call."""
-    global _vectorstore
-    if _vectorstore is None:
-        from langchain_chroma import Chroma
-        from langchain_ollama import OllamaEmbeddings
+@lru_cache(maxsize=1)
+def _get_vectorstore() -> Chroma:
+    """Build and cache the ChromaDB vector store.
 
-        embeddings = OllamaEmbeddings(
-            model=settings.ollama_embed_model,
-            base_url=settings.ollama_base_url,
-        )
-        _vectorstore = Chroma(
-            collection_name="agent_gem_docs",
-            embedding_function=embeddings,
-            persist_directory=str(settings.resolved_chroma_db_path()),
-        )
-    return _vectorstore
-
-
-def _chunk_text(text: str, chunk_size: int = 1000, overlap: int = 150) -> list[str]:
-    """Split text into overlapping chunks for embedding."""
-    chunks: list[str] = []
-    start = 0
-    while start < len(text):
-        end = start + chunk_size
-        chunks.append(text[start:end])
-        start += chunk_size - overlap
-    return chunks
+    Construction is deferred until first call so that importing this module
+    does not attempt a connection to Ollama.
+    """
+    embeddings = OllamaEmbeddings(
+        model=settings.ollama_embed_model,
+        base_url=settings.ollama_base_url,
+    )
+    return Chroma(
+        collection_name="agent_gem_docs",
+        embedding_function=embeddings,
+        persist_directory=str(settings.resolved_chroma_db_path()),
+    )
 
 
 @tool
@@ -76,10 +72,13 @@ def ingest_pdf(path: str) -> str:
     else:
         return f"Not a PDF file or directory: {path}"
 
-    try:
-        from langchain_community.document_loaders import PyPDFLoader
-        from langchain.text_splitter import RecursiveCharacterTextSplitter
+    if not _PDF_DEPS_AVAILABLE:
+        return (
+            "Missing dependencies for PDF ingestion.\n"
+            "Run: pip install langchain-community pypdf langchain-chroma"
+        )
 
+    try:
         splitter = RecursiveCharacterTextSplitter(
             chunk_size=1000,
             chunk_overlap=150,
@@ -106,11 +105,6 @@ def ingest_pdf(path: str) -> str:
 
         return "\n".join(results)
 
-    except ImportError as exc:
-        return (
-            f"Missing dependency: {exc}\n"
-            "Run: pip install langchain-community pypdf langchain-chroma"
-        )
     except Exception as exc:
         return f"Ingestion error: {exc}"
 
@@ -167,14 +161,12 @@ def list_documents() -> str:
     """
     try:
         vs = _get_vectorstore()
-        collection = vs._collection
-        results = collection.get(include=["metadatas"])
+        results = vs.get(include=["metadatas"])
         metadatas = results.get("metadatas", [])
 
         if not metadatas:
             return "No documents have been ingested yet. Use /ingest <path> to add PDFs."
 
-        from collections import Counter
         counts = Counter(m.get("source_file", "unknown") for m in metadatas)
 
         lines = ["## Ingested Documents\n"]

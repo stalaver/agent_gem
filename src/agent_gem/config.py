@@ -39,9 +39,7 @@ class Settings(BaseSettings):
         return Path(self.documents_path).resolve()
 
     def resolved_cache_path(self) -> Path:
-        p = Path(self.cache_path).resolve()
-        p.mkdir(parents=True, exist_ok=True)
-        return p
+        return Path(self.cache_path).resolve()
 
     def has_alpha_vantage_key(self) -> bool:
         return bool(self.alpha_vantage_api_key) and self.alpha_vantage_api_key != "your_api_key_here"

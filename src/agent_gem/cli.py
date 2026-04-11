@@ -15,9 +15,12 @@ Special commands:
 """
 
 import sys
+import traceback
 from pathlib import Path
+from typing import Callable
 
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+import httpx
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 
 from rich.console import Console
 from rich.markdown import Markdown
@@ -25,6 +28,18 @@ from rich.panel import Panel
 from rich.rule import Rule
 from rich.text import Text
 from rich import box
+
+from agent_gem.agent.graph import ALL_TOOLS, get_graph
+from agent_gem.config import settings
+from agent_gem.tools.documents import ingest_pdf, list_documents
+
+try:
+    from prompt_toolkit import PromptSession
+    from prompt_toolkit.history import FileHistory
+    from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
+    _PROMPT_TOOLKIT_AVAILABLE = True
+except ImportError:
+    _PROMPT_TOOLKIT_AVAILABLE = False
 
 console = Console()
 
@@ -115,7 +130,6 @@ def print_error(msg: str) -> None:
 
 def handle_ingest_command(arg: str) -> str:
     """Run the ingest_pdf tool directly from the CLI."""
-    from agent_gem.tools.documents import ingest_pdf
     if not arg:
         return "Usage: /ingest <path-to-pdf-or-folder>"
     result = ingest_pdf.invoke({"path": arg})
@@ -123,22 +137,31 @@ def handle_ingest_command(arg: str) -> str:
 
 
 def handle_docs_command() -> str:
-    from agent_gem.tools.documents import list_documents
     return list_documents.invoke({})
 
 
-def run_graph_streaming(user_input: str, messages: list) -> tuple[str, list]:
+def run_graph_streaming(
+    user_input: str,
+    messages: list[BaseMessage],
+    on_tool_call: Callable[[str, dict], None] | None = None,
+    on_tool_result: Callable[[str, str], None] | None = None,
+) -> tuple[str, list[BaseMessage]]:
     """
-    Send a message to the agent graph and stream updates in real-time.
+    Drive the agent graph and stream updates in real-time.
 
     Uses graph.stream(stream_mode="updates") so each node's output arrives
-    as it completes — tool calls and their results are printed immediately
-    rather than after the full graph run finishes.
+    as it completes. Rendering is delegated to the optional callbacks so this
+    function stays free of console I/O.
 
-    Returns (final_response_text, updated_full_message_list).
+    Args:
+        user_input: The user's message text.
+        messages: Current conversation history.
+        on_tool_call: Called with (tool_name, args) for each tool invocation.
+        on_tool_result: Called with (tool_name, content) for each tool result.
+
+    Returns:
+        (final_response_text, updated_full_message_list)
     """
-    from agent_gem.agent.graph import get_graph
-
     graph = get_graph()
     new_messages = list(messages) + [HumanMessage(content=user_input)]
     state = {
@@ -148,37 +171,34 @@ def run_graph_streaming(user_input: str, messages: list) -> tuple[str, list]:
         "wants_report": False,
     }
 
-    console.print(Rule(style="dim"))
-
     final_text = ""
-    final_messages: list = []
+    final_messages: list[BaseMessage] = []
 
-    # stream_mode="updates" delivers one chunk per node as it completes,
-    # letting us display tool calls and results as they happen.
+    # stream_mode="updates" delivers one chunk per node as it completes.
     for chunk in graph.stream(state, stream_mode="updates"):
         for node_name, node_data in chunk.items():
             msgs = node_data.get("messages", [])
             for msg in msgs:
                 if isinstance(msg, AIMessage):
-                    # Tool calls — print each one as it's requested
                     if hasattr(msg, "tool_calls") and msg.tool_calls:
-                        for tc in msg.tool_calls:
-                            print_tool_call(tc["name"], tc.get("args", {}))
+                        if on_tool_call:
+                            for tc in msg.tool_calls:
+                                on_tool_call(tc["name"], tc.get("args", {}))
                     # Final text content (no tool calls = terminal response)
                     if msg.content and not (hasattr(msg, "tool_calls") and msg.tool_calls):
                         final_text = msg.content
 
                 elif isinstance(msg, ToolMessage):
-                    tool_name = msg.name if hasattr(msg, "name") else "tool"
-                    print_tool_result(tool_name, msg.content or "")
+                    if on_tool_result:
+                        tool_name = msg.name if hasattr(msg, "name") else "tool"
+                        on_tool_result(tool_name, msg.content or "")
 
-        # Keep track of the last full message list from any node update
         for node_data in chunk.values():
             if "messages" in node_data:
                 final_messages = node_data["messages"]
 
     # The graph merges all messages via add_messages; the final state has them all.
-    # If streaming didn't give us the full list, fall back to a regular invoke result.
+    # Fall back to the input messages if no final state was captured.
     if not final_messages:
         final_messages = new_messages
 
@@ -190,8 +210,6 @@ def run_repl() -> None:
 
     # Check Ollama connectivity on startup
     try:
-        import httpx
-        from agent_gem.config import settings
         resp = httpx.get(f"{settings.ollama_base_url}/api/tags", timeout=3)
         models = [m["name"] for m in resp.json().get("models", [])]
         if settings.ollama_model not in models and not any(
@@ -209,8 +227,6 @@ def run_repl() -> None:
             "Make sure Ollama is running: [bold]ollama serve[/bold]\n"
         )
 
-    # Check Alpha Vantage key
-    from agent_gem.config import settings
     if not settings.has_alpha_vantage_key():
         console.print(
             "[yellow]Note:[/yellow] ALPHA_VANTAGE_API_KEY not set. "
@@ -218,13 +234,9 @@ def run_repl() -> None:
             "Copy [cyan].env.example[/cyan] to [cyan].env[/cyan] and add your key.\n"
         )
 
-    messages: list = []
+    messages: list[BaseMessage] = []
 
-    try:
-        from prompt_toolkit import PromptSession
-        from prompt_toolkit.history import FileHistory
-        from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
-
+    if _PROMPT_TOOLKIT_AVAILABLE:
         history_file = Path.home() / ".agent_gem_history"
         session: PromptSession = PromptSession(
             history=FileHistory(str(history_file)),
@@ -233,8 +245,7 @@ def run_repl() -> None:
 
         def get_input() -> str:
             return session.prompt("\n[agent-gem] > ")
-
-    except ImportError:
+    else:
         def get_input() -> str:  # type: ignore[misc]
             return input("\n[agent-gem] > ")
 
@@ -263,7 +274,6 @@ def run_repl() -> None:
             continue
 
         if user_input.lower() == "/tools":
-            from agent_gem.agent.graph import ALL_TOOLS
             lines = ["## Available Tools\n"]
             for t in ALL_TOOLS:
                 first_line = (t.description or "").split("\n")[0].strip()
@@ -285,7 +295,13 @@ def run_repl() -> None:
 
         # --- Agent query ---
         try:
-            final_text, messages = run_graph_streaming(user_input, messages)
+            console.print(Rule(style="dim"))
+            final_text, messages = run_graph_streaming(
+                user_input,
+                messages,
+                on_tool_call=print_tool_call,
+                on_tool_result=print_tool_result,
+            )
             if final_text:
                 print_agent_response(final_text)
             else:
@@ -295,7 +311,6 @@ def run_repl() -> None:
             continue
         except Exception as exc:
             print_error(str(exc))
-            import traceback
             console.print(f"[dim]{traceback.format_exc()}[/dim]")
 
 

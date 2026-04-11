@@ -215,3 +215,4 @@ data/cache/*
 data/documents/*
 !data/documents/.gitkeep
 .agent_gem_history
+.cursor/*
