@@ -7,7 +7,20 @@ name = "agent-gem"
 version = "0.1.0"
 description = "Gemma 4 e4b powered stock analyst agent"
 readme = "README.md"
+license = { file = "LICENSE" }
 requires-python = ">=3.11"
+keywords = ["ollama", "langgraph", "stocks", "gemma", "alpha-vantage", "agent"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Financial and Insurance Industry",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Office/Business :: Financial :: Investment",
+]
 dependencies = [
     # LangChain / LangGraph
     "langchain>=0.3",
@@ -39,6 +52,7 @@ dependencies = [
 
 [project.scripts]
 agent-gem = "agent_gem.cli:main"
+agent-gem-setup = "agent_gem.setup:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/agent_gem"]
@@ -47,4 +61,8 @@ packages = ["src/agent_gem"]
 dev = [
     "ruff>=0.4",
     "mypy>=1.10",
+    "pytest>=8.0",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -19,150 +19,94 @@ Analyzes companies through a value-investing lens: business model, economic moat
 
 ## Requirements
 
-- **OS:** Python and Ollama are cross-platform. macOS on Apple Silicon is the environment this repo is most often tested on; Windows and Linux work with the same steps (see [Setup (Windows and Linux)](#setup-windows-and-linux)).
-- [Ollama](https://ollama.com) installed
-- Python 3.11+
-- [uv](https://docs.astral.sh/uv/) (recommended) or pip
-- Enough RAM for the chosen models (Gemma 4 e4b is large — roughly **~16 GB system RAM** is a comfortable target; use a smaller `OLLAMA_MODEL` in `.env` if your machine is constrained)
-- Alpha Vantage API key (free, 25 calls/day) — [get one here](https://www.alphavantage.co/support/#api-key)
+- **OS:** Python 3.11+ on macOS, Linux, or Windows. The project is most often tested on macOS with Apple Silicon; other platforms are supported.
+- **Ollama** — required at runtime. The recommended [Quick start](#quick-start-recommended) tries to install or start Ollama for you; if that fails, install manually from [ollama.com/download](https://ollama.com/download) (fallback only).
+- **RAM:** `gemma4:e4b` is heavier; `gemma4:e2b` is lighter — pick during setup (see below). Roughly **~16 GB system RAM** is a comfortable target for e4b; use e2b or a smaller `OLLAMA_MODEL` if constrained.
+- **Alpha Vantage** API key (free, 25 calls/day) — [get one here](https://www.alphavantage.co/support/#api-key). The setup command can paste it into `.env` for you.
 
 ---
 
-## Setup (macOS)
+## Quick start (recommended)
 
-These steps use Homebrew. For Windows and Linux, see [Setup (Windows and Linux)](#setup-windows-and-linux).
-
-### 1. Install Ollama and pull the models
+Install the package (from [PyPI](https://pypi.org/project/agent-gem/) once published, or from a clone — see [From source](#from-source-developers)):
 
 ```bash
-brew install ollama
-ollama serve          # start the Ollama server (keep this running)
-
-# In a new terminal:
-ollama pull gemma4:e4b          # ~5-6 GB — the analyst brain
-ollama pull nomic-embed-text    # ~274 MB — for document embeddings (RAG)
+pipx install agent-gem
 ```
 
-Gemma 4 e4b uses ~5–6 GB of unified memory, running comfortably on a 16 GB M2.
-
-### 2. Install the project
+Pick a **project directory** where Agent Gem will store `.env`, `chroma_db/`, and `data/` (example: a new folder in your home directory). Then run the guided setup — **one command** on macOS, Linux, or Windows:
 
 ```bash
-# Option A: uv (recommended)
-brew install uv
+mkdir -p ~/agent-gem-work && cd ~/agent-gem-work
+agent-gem-setup
+```
+
+`agent-gem-setup` will, in order:
+
+1. Try to **install or start [Ollama](https://ollama.com)** when the API is not reachable (e.g. `brew install ollama` on macOS, `winget` on Windows when available, install script on Linux). If automatic install fails or needs a new terminal for `PATH`, it prints a short fallback link to [ollama.com/download](https://ollama.com/download).
+2. Let you choose **`gemma4:e2b`** (lighter) vs **`gemma4:e4b`** (default quality), then run `ollama pull` for that model and for **`nomic-embed-text`** (embeddings).
+3. Prompt you to **paste your Alpha Vantage API key** and write it into `.env` (no manual file editing).
+4. Start the **`agent-gem`** REPL (unless you pass `--no-run`).
+
+Useful flags:
+
+| Flag | Meaning |
+|------|---------|
+| `--project-dir PATH` | Where to create `.env`, `data/`, `chroma_db/` (default: current directory) |
+| `--model gemma4:e2b` or `gemma4:e4b` | Skip the interactive model menu |
+| `--alpha-vantage-key KEY` | Skip the key prompt (useful for automation) |
+| `--no-run` | Configure and pull models only; run `agent-gem` yourself later |
+| `--non-interactive` | Use defaults; requires `--alpha-vantage-key` if the key is not already set |
+
+Equivalent: `python -m agent_gem.setup` (same options).
+
+### Optional: double-click on macOS
+
+From a git checkout, you can double-click **`scripts/Start Agent Gem.command`** (after `chmod +x`) to run the same setup against the repository root. If `agent-gem-setup` is on your `PATH` (e.g. after `pipx install`), it is used; otherwise the script tries `uv run` or `python3 -m agent_gem.setup` with `PYTHONPATH` set for local development.
+
+---
+
+## From source (developers)
+
+```bash
+git clone <this repository>
+cd agent_gem
 uv sync
-
-# Option B: pip + virtualenv
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -e .
 ```
 
-### 3. Configure your API key
+Run the guided setup using the repo as the project directory:
 
 ```bash
+uv run agent-gem-setup --project-dir .
+```
+
+Or install into a dedicated folder:
+
+```bash
+uv run agent-gem-setup --project-dir ~/agent-gem-work
+```
+
+To install the package in editable mode without the setup wizard:
+
+```bash
+uv sync
 cp .env.example .env
-# Edit .env and set your Alpha Vantage key:
-# ALPHA_VANTAGE_API_KEY=your_key_here
-```
-
-### 4. Run the agent
-
-```bash
-# Option A: uv
+# set ALPHA_VANTAGE_API_KEY in .env, install Ollama and pull models (see Configuration)
 uv run agent-gem
-
-# Option B: activated virtualenv
-agent-gem
-
-# Option C: directly
-python -m agent_gem.cli
 ```
 
 ---
 
-## Setup (Windows and Linux)
+## Manual setup (without `agent-gem-setup`)
 
-The application code is not macOS-specific; you need the same pieces: Ollama (with the two models), Python 3.11+, this project installed in a virtual environment, and an Alpha Vantage key in `.env`.
+If you prefer to install Ollama and dependencies yourself:
 
-### 1. Install Ollama and pull the models
+1. Install [Ollama](https://ollama.com/download) and pull `gemma4:e4b` or `gemma4:e2b` plus `nomic-embed-text`.
+2. Install the project with **uv** or **pip** (`pip install -e .` from a clone, or `uv sync`).
+3. Copy `.env.example` to `.env` and set `ALPHA_VANTAGE_API_KEY` and `OLLAMA_MODEL`.
+4. Run `agent-gem` or `python -m agent_gem.cli` from the project directory.
 
-Install Ollama from [ollama.com/download](https://ollama.com/download) (Windows installer, or Linux instructions for your distro). When Ollama is running, the API defaults to `http://localhost:11434` — same as on macOS.
-
-In a terminal:
-
-```bash
-ollama pull gemma4:e4b
-ollama pull nomic-embed-text
-```
-
-On **Windows**, Ollama usually runs in the background after you start it from the Start menu; you may not need a separate `ollama serve` window. On **Linux**, you might run `ollama serve` in a terminal or use your distro’s service instructions if Ollama is packaged that way.
-
-### 2. Install the project
-
-From the repository root:
-
-**Option A — uv (recommended)**  
-Install `uv` using the [official install instructions](https://docs.astral.sh/uv/getting-started/installation/) for Windows or Linux, then:
-
-```bash
-uv sync
-uv run agent-gem
-```
-
-**Option B — pip + virtualenv**
-
-Create and activate a virtual environment, then install in editable mode.
-
-- **Linux (bash/zsh):**
-
-  ```bash
-  python3 -m venv .venv
-  source .venv/bin/activate
-  pip install -e .
-  ```
-
-- **Windows (Command Prompt):**
-
-  ```bat
-  python -m venv .venv
-  .venv\Scripts\activate.bat
-  pip install -e .
-  ```
-
-- **Windows (PowerShell):**
-
-  ```powershell
-  python -m venv .venv
-  .venv\Scripts\Activate.ps1
-  pip install -e .
-  ```
-
-### 3. Configure your API key
-
-Copy `.env.example` to `.env` and set `ALPHA_VANTAGE_API_KEY`.
-
-- **Linux:** `cp .env.example .env`
-- **Windows (cmd):** `copy .env.example .env`
-- **Windows (PowerShell):** `Copy-Item .env.example .env`
-
-Edit `.env` with any text editor and paste your key from [Alpha Vantage](https://www.alphavantage.co/support/#api-key).
-
-### 4. Run the agent
-
-With the virtualenv activated (if you used pip):
-
-```bash
-agent-gem
-```
-
-Or:
-
-```bash
-python -m agent_gem.cli
-```
-
-If you use `uv`, prefer `uv run agent-gem` from the project root without activating a venv manually.
+**Windows** virtualenv activation: `.venv\Scripts\activate` (cmd or PowerShell). **Linux/macOS:** `source .venv/bin/activate`.
 
 ---
 
@@ -247,12 +191,16 @@ API responses are cached to `data/cache/` for 24 hours so you don't burn through
 agent_gem/
 ├── pyproject.toml              # dependencies (uv/pip)
 ├── .env.example                # copy to .env and add your API key
+├── scripts/
+│   └── Start Agent Gem.command # optional macOS: runs agent-gem-setup for this repo
 ├── data/
 │   ├── documents/              # drop PDFs here for ingestion
 │   └── cache/                  # auto-created API response cache
 ├── chroma_db/                  # auto-created vector store (gitignored)
 └── src/agent_gem/
     ├── config.py               # settings via pydantic-settings
+    ├── dotenv_edit.py          # helpers for setup (.env upsert)
+    ├── setup/                  # agent-gem-setup (Ollama + models + .env + launch)
     ├── agent/
     │   ├── graph.py            # LangGraph StateGraph
     │   ├── state.py            # AgentState
@@ -279,6 +227,16 @@ All settings can be overridden in `.env`:
 | `CACHE_TTL_SECONDS` | `86400` | API response cache duration (seconds) |
 | `NEWS_MAX_RESULTS` | `8` | Number of news results per search |
 | `RAG_TOP_K` | `5` | Number of document chunks to retrieve |
+
+---
+
+## Publishing to PyPI (maintainers)
+
+1. Bump the `version` in [pyproject.toml](pyproject.toml).
+2. Build: `uv build` (wheels and sdist under `dist/`).
+3. Upload: `uv publish` or `twine upload dist/*` using your [PyPI](https://pypi.org) credentials or [trusted publishing](https://docs.pypi.org/trusted-publishers/).
+
+After the first release, users can run `pipx install agent-gem` as described in [Quick start](#quick-start-recommended).
 
 ---
 

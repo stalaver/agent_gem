@@ -16,7 +16,7 @@ from functools import lru_cache
 
 from langchain_core.messages import SystemMessage
 from langchain_ollama import ChatOllama
-from langgraph.graph import END, START, StateGraph
+from langgraph.graph import START, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
 
 from agent_gem.agent.prompts import SYSTEM_PROMPT

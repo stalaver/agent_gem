@@ -1,0 +1,30 @@
+# Alpha Vantage API key (free tier: 25 requests/day)
+# Get yours at https://www.alphavantage.co/support/#api-key
+ALPHA_VANTAGE_API_KEY=your_api_key_here
+
+# Ollama base URL (default, change if running on a different host/port)
+OLLAMA_BASE_URL=http://localhost:11434
+
+# Gemma model to use via Ollama
+OLLAMA_MODEL=gemma4:e4b
+
+# Embedding model for RAG (pulled via: ollama pull nomic-embed-text)
+OLLAMA_EMBED_MODEL=nomic-embed-text
+
+# Path to the persisted ChromaDB vector store
+CHROMA_DB_PATH=./chroma_db
+
+# Path where ingested documents are stored
+DOCUMENTS_PATH=./data/documents
+
+# Path for API response cache
+CACHE_PATH=./data/cache
+
+# Cache TTL in seconds (default: 86400 = 24 hours)
+CACHE_TTL_SECONDS=86400
+
+# Number of news results to fetch per search
+NEWS_MAX_RESULTS=8
+
+# Number of RAG document chunks to retrieve
+RAG_TOP_K=5
