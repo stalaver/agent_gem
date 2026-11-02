@@ -26,6 +26,25 @@ Analyzes companies through a value-investing lens: business model, economic moat
 - Enough RAM for the chosen models (Gemma 4 e4b is large — roughly **~16 GB system RAM** is a comfortable target; use a smaller `OLLAMA_MODEL` in `.env` if your machine is constrained)
 - Alpha Vantage API key (free, 25 calls/day) — [get one here](https://www.alphavantage.co/support/#api-key)
 
+### Where Agent Gem stores local data
+
+Agent Gem stores its database, documents, and API cache in a user-level application
+location. These locations do not depend on the directory from which you launch the
+command:
+
+- **macOS:** `~/Library/Application Support/Agent Gem/`
+- **Windows:** `%APPDATA%\Agent Gem\`
+- **Linux:** `~/.local/share/agent-gem/`
+
+The cache is stored in the platform cache location (`~/Library/Caches/Agent Gem/`
+on macOS, `%LOCALAPPDATA%\Agent Gem\cache\` on Windows, and
+`~/.cache/agent-gem/` on Linux). Documents and the ChromaDB database are created
+under the application data directory on first launch.
+
+You can override individual locations with `CHROMA_DB_PATH`, `DOCUMENTS_PATH`, or
+`CACHE_PATH`. Existing repository-local `chroma_db/` and `data/` directories are
+not moved automatically.
+
 ---
 
 ## Setup (macOS)
@@ -65,6 +84,10 @@ cp .env.example .env
 # Edit .env and set your Alpha Vantage key:
 # ALPHA_VANTAGE_API_KEY=your_key_here
 ```
+
+When Agent Gem starts for the first time, it creates its application data
+directories automatically. You can run it from any directory after installation;
+runtime data is not created in the current working directory.
 
 ### 4. Run the agent
 
@@ -237,7 +260,7 @@ LangGraph StateGraph
     └── returns to agent for synthesis → final response
 ```
 
-API responses are cached to `data/cache/` for 24 hours so you don't burn through the Alpha Vantage free-tier limit (25 calls/day).
+API responses are cached in the platform-specific cache directory for 24 hours so you don't burn through the Alpha Vantage free-tier limit (25 calls/day).
 
 ---
 
@@ -247,10 +270,10 @@ API responses are cached to `data/cache/` for 24 hours so you don't burn through
 agent_gem/
 ├── pyproject.toml              # dependencies (uv/pip)
 ├── .env.example                # copy to .env and add your API key
-├── data/
-│   ├── documents/              # drop PDFs here for ingestion
-│   └── cache/                  # auto-created API response cache
-├── chroma_db/                  # auto-created vector store (gitignored)
+├── data/                       # legacy/development data location
+│   ├── documents/              # development documents directory
+│   └── cache/                  # development cache directory
+├── chroma_db/                  # legacy/development vector store
 └── src/agent_gem/
     ├── config.py               # settings via pydantic-settings
     ├── agent/
@@ -276,6 +299,9 @@ All settings can be overridden in `.env`:
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Ollama server URL |
 | `OLLAMA_MODEL` | `gemma4:e4b` | LLM model to use |
 | `OLLAMA_EMBED_MODEL` | `nomic-embed-text` | Embedding model for RAG |
+| `CHROMA_DB_PATH` | platform-specific user data directory | ChromaDB storage location |
+| `DOCUMENTS_PATH` | platform-specific user data directory | PDF document storage location |
+| `CACHE_PATH` | platform-specific cache directory | API response cache location |
 | `CACHE_TTL_SECONDS` | `86400` | API response cache duration (seconds) |
 | `NEWS_MAX_RESULTS` | `8` | Number of news results per search |
 | `RAG_TOP_K` | `5` | Number of document chunks to retrieve |

@@ -16,7 +16,6 @@ Special commands:
 
 import sys
 import traceback
-from pathlib import Path
 from typing import Callable
 
 import httpx
@@ -31,6 +30,8 @@ from rich import box
 
 from agent_gem.agent.graph import ALL_TOOLS, get_graph
 from agent_gem.config import settings
+from agent_gem.paths import AppPaths
+from agent_gem.startup import StartupError, initialize_app_data
 from agent_gem.tools.documents import ingest_pdf, list_documents
 
 try:
@@ -206,7 +207,26 @@ def run_graph_streaming(
 
 
 def run_repl() -> None:
+    try:
+        initialized = initialize_app_data(
+            AppPaths(
+                data_dir=settings.resolved_documents_path().parent,
+                cache_dir=settings.resolved_cache_path(),
+                chroma_db_dir=settings.resolved_chroma_db_path(),
+                documents_dir=settings.resolved_documents_path(),
+                history_file=settings.resolved_history_path(),
+            )
+        )
+    except StartupError as exc:
+        print_error(str(exc))
+        return
+
     print_welcome()
+    if initialized:
+        console.print(
+            "[dim]Agent Gem created its local data directories in the "
+            "platform-specific application data location.[/dim]"
+        )
 
     # Check Ollama connectivity on startup
     try:
@@ -237,7 +257,7 @@ def run_repl() -> None:
     messages: list[BaseMessage] = []
 
     if _PROMPT_TOOLKIT_AVAILABLE:
-        history_file = Path.home() / ".agent_gem_history"
+        history_file = settings.resolved_history_path()
         session: PromptSession = PromptSession(
             history=FileHistory(str(history_file)),
             auto_suggest=AutoSuggestFromHistory(),
